@@ -1,0 +1,7 @@
+# /usr/local/etc/cron.d/fgu  (system crontab format: includes user field)
+# Prefetch base and pkg updates every 4 hours; lockf prevents overlapping runs.
+SHELL=/bin/sh
+PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
+17	*/4	*	*	*	root	lockf -t 0 /var/run/fgu-prefetch.lock /usr/local/sbin/fgu-prefetch
+# also run shortly after boot
+@reboot	root	sleep 300 && lockf -t 0 /var/run/fgu-prefetch.lock /usr/local/sbin/fgu-prefetch

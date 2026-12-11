@@ -1,6 +1,7 @@
 #!/bin/sh
 # genmon update notifier and processor (POSIX sh)
 # requires: xfce4-genmon-plugin xfce4-terminal xdotool xseticon
+# depends on: /usr/local/sbin/fgu-prefetch run from root's cron
 
 ##############################################################
 # CONFIGURABLE ITEMS
@@ -22,16 +23,22 @@ BG="#000000"
 # location of secondary and tertiary execution files
 FGU2="/tmp/fgu2.sh"
 FGU3="/tmp/fgu3.sh"
+#
+# status file written by the background prefetch job
+STATUS="/var/db/fgu/status"
+PREFETCH="/usr/local/sbin/fgu-prefetch"
 ##############################################################
 
 # find the genmon plugin id for the refresh event
-PLUGIN_ID=$(xfconf-query -c xfce4-panel -lv | grep $(basename $0) | awk '{print $1}' | tr -dc '0-9')
+PLUGIN_ID=$(xfconf-query -c xfce4-panel -lv | grep "$(basename "$0")" | awk '{print $1}' | tr -dc '0-9')
 
 # create secondary execution file to run update script and refresh plugin
+# (updates are already downloaded; -U stops pkg re-checking the repo)
 cat << EOF > "$FGU2"
 #!/bin/sh
 sudo freebsd-update install
-sudo pkg upgrade
+sudo pkg upgrade -U
+sudo $PREFETCH -s
 echo
 echo "===== Done - Press enter to exit ====="
 read _dummy
@@ -53,35 +60,28 @@ fi
 EOF
 chmod +x "$FGU3"
 
-# set default values for update counts
+# read status written by the cron job (no network, no sudo)
 FREEBSD_UPDATES=No
-PKG_UPDATES=0
-
-# get freebsd updates information
-sudo freebsd-update --not-running-from-cron fetch > /dev/null
-FREEBSD_UPDATES_READY=$(sudo freebsd-update updatesready)
-if ! echo "$FREEBSD_UPDATES_READY" | grep -q "No updates are available to install"; then
-	FREEBSD_UPDATES=Yes
+PKG_UPDATES_PKGS=""
+CHECKED="never"
+if [ -r "$STATUS" ]; then
+	FREEBSD_UPDATES=$(sed -n '1s/^BASE=//p' "$STATUS")
+	CHECKED=$(sed -n '2s/^CHECKED=//p' "$STATUS")
+	PKG_UPDATES_PKGS=$(sed -n '3,$p' "$STATUS")
 fi
-
-# get pkg updates
-sudo pkg update > /dev/null
-PKG_UPDATES_READY=$(pkg version -vRL= | grep -c '<')
-if [ "$PKG_UPDATES_READY" -gt 0 ]; then
-	PKG_UPDATES_PKGS=$(pkg version -vRL= | grep '<' | awk '{print $1}')
-fi
+PKG_UPDATES_READY=$(printf '%s\n' "$PKG_UPDATES_PKGS" | grep -c .)
 
 # set genmon icons and tooltip, and notify if updates exist
-if [ "$FREEBSD_UPDATES" == "Yes" ] || [ "$PKG_UPDATES_READY" -gt 0 ]; then
+if [ "$FREEBSD_UPDATES" = "Yes" ] || [ "$PKG_UPDATES_READY" -gt 0 ]; then
 	ICON=$ICON_UPDATES_AVAILABLE
-	TOOL="<b>Updates are available</b>\n\n"
+	TOOL="<b>Updates are downloaded and ready</b>\n\n"
 	TOOL="${TOOL}<small>base = $FREEBSD_UPDATES\n\n"
-	TOOL="${TOOL}$PKG_UPDATES_PKGS</small>"
+	TOOL="${TOOL}$PKG_UPDATES_PKGS\n\nchecked: $CHECKED</small>"
 	notify-send -i "$ICON_NOTIFY" "System Status" "Updates are available"
 else
 	ICON=$ICON_UPTODATE
 	TOOL="<b>System is up to date</b>\n\n"
-	TOOL="${TOOL}<small>$(uname -sr)\n\n$(pkg stats | head -3)</small>"
+	TOOL="${TOOL}<small>$(uname -sr)\n\n$(pkg stats | head -3)\n\nchecked: $CHECKED</small>"
 fi
 
 # do the genmon

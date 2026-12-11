@@ -1,0 +1,55 @@
+#!/bin/sh
+# fgu-prefetch: download pending base and pkg updates WITHOUT installing them,
+# then write a small status file for the genmon script to read.
+#
+# Run as root from cron.  Install to /usr/local/sbin/fgu-prefetch (mode 755).
+#   fgu-prefetch      fetch updates (network) and refresh status
+#   fgu-prefetch -s   refresh status only (no network; use after installing)
+#
+# Status file format (/var/db/fgu/status, world-readable):
+#   line 1: BASE=Yes|No
+#   line 2: CHECKED=<timestamp>
+#   line 3+: one outdated package name per line
+
+PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
+PAGER=cat		# freebsd-update pipes its file lists through $PAGER
+export PATH PAGER
+
+STATE_DIR=/var/db/fgu
+STATUS="$STATE_DIR/status"
+
+if [ "$(id -u)" -ne 0 ]; then
+	echo "fgu-prefetch: must be run as root" >&2
+	exit 1
+fi
+mkdir -p "$STATE_DIR" || exit 1
+
+if [ "${1:-}" != "-s" ]; then
+	# base system: download patches into /var/db/freebsd-update, do not install
+	freebsd-update --not-running-from-cron fetch >/dev/null 2>&1
+
+	# packages: refresh catalogue, then download upgrades into /var/cache/pkg
+	pkg update -q >/dev/null 2>&1
+	pkg upgrade -F -q -y >/dev/null 2>&1
+fi
+
+# --- compute status (all local, no network) ---
+BASE=No
+if ! freebsd-update updatesready 2>/dev/null |
+    grep -q "No updates are available to install"; then
+	BASE=Yes
+fi
+
+# -U: use the local catalogue copy, don't hit the repo again
+PKGS=$(pkg version -U -R -v -L= 2>/dev/null | awk '$2 == "<" { print $1 }')
+
+TMP=$(mktemp "$STATE_DIR/.status.XXXXXX") || exit 1
+{
+	echo "BASE=$BASE"
+	echo "CHECKED=$(date '+%Y-%m-%d %H:%M')"
+	[ -n "$PKGS" ] && printf '%s\n' "$PKGS"
+} > "$TMP"
+chmod 644 "$TMP"
+mv -f "$TMP" "$STATUS"	# atomic replace: genmon never sees a half-written file
+
+exit 0

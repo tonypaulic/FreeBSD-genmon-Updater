@@ -1,5 +1,5 @@
 #!/bin/sh
-# fgu-prefetch: download pending base and pkg updates WITHOUT installing them,
+# fgu-prefetch: download pending base and pkg updates without installing them,
 # then write a small status file for the genmon script to read.
 #
 # Run as root from cron.  Install to /usr/local/sbin/fgu-prefetch (mode 755).
@@ -18,10 +18,13 @@ export PATH PAGER
 STATE_DIR=/var/db/fgu
 STATUS="$STATE_DIR/status"
 
+# check for root usage - must be run as root
 if [ "$(id -u)" -ne 0 ]; then
 	echo "fgu-prefetch: must be run as root" >&2
 	exit 1
 fi
+
+# create directory to hold status file
 mkdir -p "$STATE_DIR" || exit 1
 
 # serialise network runs, however the script was started
@@ -30,53 +33,54 @@ if [ "${1:-}" != "-s" ] && [ -z "${FGU_LOCKED:-}" ]; then
 	exec lockf -t 0 /var/run/fgu-prefetch.lock "$0" "$@"
 fi
 
-# AUTOCLEAN would delete the cache straight after a fetch-only run
+# ensure pkg AUTOCLEAN is not enabled as this would delete the cache
 if [ "$(pkg config AUTOCLEAN 2>/dev/null)" = "yes" ]; then
 	echo "fgu-prefetch: AUTOCLEAN is enabled in pkg.conf; prefetched packages" \
 	    "will be deleted. Set AUTOCLEAN = false;" >&2
 fi
 
+# get update files
 if [ "${1:-}" != "-s" ]; then
 	# base system: download patches into /var/db/freebsd-update, do not install
 	freebsd-update --not-running-from-cron fetch >/dev/null 2>&1
 
-	# packages: refresh catalogue, then download upgrades into /var/cache/pkg
+	# packages: refresh catalogue, clean, then download upgrades into /var/cache/pkg
 	pkg update -q >/dev/null 2>&1
 	pkg clean -q -y >/dev/null 2>&1		# drop superseded downloads only
 	pkg upgrade -F -q -y >/dev/null 2>&1
 fi
 
-# --- compute status (all local, no network) ---
+# determine the status
+#    base system:
 BASE=No
 if ! freebsd-update updatesready 2>/dev/null |
     grep -q "No updates are available to install"; then
 	BASE=Yes
 fi
 
-# Everything the repo has newer versions of (name-version, one per line).
-# -U: use the local catalogue copy, don't hit the repo again.
+# pkg:
+#    get list of packages ready for update from local catalogue
 OUTDATED=$(pkg version -U -R -v -L= 2>/dev/null | awk '$2 == "<" { print $1 }')
 
-# What the solver would actually upgrade (bare names), from a dry run.
-# Upgrade lines look like:  <tab>name: old -> new
+#    determine what would actually upgrade from dry run
 DRYRUN=$(pkg upgrade -n -U 2>&1)
 PLANNED=$(printf '%s\n' "$DRYRUN" |
     awk '/^[[:space:]]+[^[:space:]]+: .* -> / { sub(/:$/, "", $1); print $1 }')
 
-# If the dry run failed (e.g. pkg db locked during an install), don't
-# mislabel everything as held back: treat all outdated packages as upgradable.
+# If the dry run fails, don't mislabel everything as held back
 TRUST_DRYRUN=yes
 if [ -z "$PLANNED" ] && ! printf '%s\n' "$DRYRUN" | grep -q "held back"; then
 	TRUST_DRYRUN=no
 fi
 
+# create temporary status file and populate it
 TMP=$(mktemp "$STATE_DIR/.status.XXXXXX") || exit 1
 {
 	echo "BASE=$BASE"
 	echo "CHECKED=$(date '+%Y-%m-%d %H:%M')"
-	# U = will upgrade, H = outdated but held back by the solver (or locked)
+	# U = will upgrade, H = held back
 	for p in $OUTDATED; do
-		name=${p%-*}	# strip version (pkg versions never contain '-')
+		name=${p%-*}	# strip version from pkg name
 		if [ "$TRUST_DRYRUN" = no ] ||
 		    printf '%s\n' "$PLANNED" | grep -qxF "$name"; then
 			echo "U $p"
@@ -86,6 +90,8 @@ TMP=$(mktemp "$STATE_DIR/.status.XXXXXX") || exit 1
 	done
 } > "$TMP"
 chmod 644 "$TMP"
-mv -f "$TMP" "$STATUS"	# atomic replace: genmon never sees a half-written file
+
+# atomic replace so genmon never sees a helf-written file
+mv -f "$TMP" "$STATUS"
 
 exit 0

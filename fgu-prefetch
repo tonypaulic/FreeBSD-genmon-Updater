@@ -30,12 +30,19 @@ if [ "${1:-}" != "-s" ] && [ -z "${FGU_LOCKED:-}" ]; then
 	exec lockf -t 0 /var/run/fgu-prefetch.lock "$0" "$@"
 fi
 
+# AUTOCLEAN would delete the cache straight after a fetch-only run
+if [ "$(pkg config AUTOCLEAN 2>/dev/null)" = "yes" ]; then
+	echo "fgu-prefetch: AUTOCLEAN is enabled in pkg.conf; prefetched packages" \
+	    "will be deleted. Set AUTOCLEAN = false;" >&2
+fi
+
 if [ "${1:-}" != "-s" ]; then
 	# base system: download patches into /var/db/freebsd-update, do not install
 	freebsd-update --not-running-from-cron fetch >/dev/null 2>&1
 
 	# packages: refresh catalogue, then download upgrades into /var/cache/pkg
 	pkg update -q >/dev/null 2>&1
+	pkg clean -q -y >/dev/null 2>&1		# drop superseded downloads only
 	pkg upgrade -F -q -y >/dev/null 2>&1
 fi
 

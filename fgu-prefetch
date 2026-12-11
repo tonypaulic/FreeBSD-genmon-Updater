@@ -24,6 +24,12 @@ if [ "$(id -u)" -ne 0 ]; then
 fi
 mkdir -p "$STATE_DIR" || exit 1
 
+# serialise network runs, however the script was started
+if [ "${1:-}" != "-s" ] && [ -z "${FGU_LOCKED:-}" ]; then
+	FGU_LOCKED=1; export FGU_LOCKED
+	exec lockf -t 0 /var/run/fgu-prefetch.lock "$0" "$@"
+fi
+
 if [ "${1:-}" != "-s" ]; then
 	# base system: download patches into /var/db/freebsd-update, do not install
 	freebsd-update --not-running-from-cron fetch >/dev/null 2>&1

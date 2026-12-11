@@ -37,7 +37,7 @@ PLUGIN_ID=$(xfconf-query -c xfce4-panel -lv | grep "$(basename "$0")" | awk '{pr
 cat << EOF > "$FGU2"
 #!/bin/sh
 sudo freebsd-update install
-sudo pkg upgrade -U
+sudo pkg upgrade -U && sudo pkg clean -a -y
 sudo $PREFETCH -s
 echo
 echo "===== Done - Press enter to exit ====="
@@ -63,25 +63,33 @@ chmod +x "$FGU3"
 # read status written by the cron job (no network, no sudo)
 FREEBSD_UPDATES=No
 PKG_UPDATES_PKGS=""
+PKG_HELD_PKGS=""
 CHECKED="never"
 if [ -r "$STATUS" ]; then
 	FREEBSD_UPDATES=$(sed -n '1s/^BASE=//p' "$STATUS")
 	CHECKED=$(sed -n '2s/^CHECKED=//p' "$STATUS")
-	PKG_UPDATES_PKGS=$(sed -n '3,$p' "$STATUS")
+	PKG_UPDATES_PKGS=$(sed -n 's/^U //p' "$STATUS")
+	PKG_HELD_PKGS=$(sed -n 's/^H //p' "$STATUS")
 fi
 PKG_UPDATES_READY=$(printf '%s\n' "$PKG_UPDATES_PKGS" | grep -c .)
+
+# held-back packages are reported in the tooltip but don't trigger the icon
+HELD=""
+if [ -n "${PKG_HELD_PKGS:-}" ]; then
+	HELD="\n\n<b>Held back (dependency conflict):</b>\n$PKG_HELD_PKGS"
+fi
 
 # set genmon icons and tooltip, and notify if updates exist
 if [ "$FREEBSD_UPDATES" = "Yes" ] || [ "$PKG_UPDATES_READY" -gt 0 ]; then
 	ICON=$ICON_UPDATES_AVAILABLE
 	TOOL="<b>Updates are downloaded and ready</b>\n\n"
 	TOOL="${TOOL}<small>base = $FREEBSD_UPDATES\n\n"
-	TOOL="${TOOL}$PKG_UPDATES_PKGS\n\nchecked: $CHECKED</small>"
+	TOOL="${TOOL}$PKG_UPDATES_PKGS$HELD\n\nchecked: $CHECKED</small>"
 	notify-send -i "$ICON_NOTIFY" "System Status" "Updates are available"
 else
 	ICON=$ICON_UPTODATE
 	TOOL="<b>System is up to date</b>\n\n"
-	TOOL="${TOOL}<small>$(uname -sr)\n\n$(pkg stats | head -3)\n\nchecked: $CHECKED</small>"
+	TOOL="${TOOL}<small>$(uname -sr)\n\n$(pkg stats | head -3)$HELD\n\nchecked: $CHECKED</small>"
 fi
 
 # do the genmon

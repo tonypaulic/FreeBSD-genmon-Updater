@@ -9,7 +9,7 @@
 # Status file format (/var/db/fgu/status, world-readable):
 #   line 1: BASE=Yes|No
 #   line 2: CHECKED=<timestamp>
-#   line 3+: one outdated package name per line
+#   line 3+: "U name-ver" (will upgrade) or "H name-ver" (held back)
 
 PATH=/sbin:/bin:/usr/sbin:/usr/bin:/usr/local/sbin:/usr/local/bin
 PAGER=cat		# freebsd-update pipes its file lists through $PAGER
@@ -53,14 +53,37 @@ if ! freebsd-update updatesready 2>/dev/null |
 	BASE=Yes
 fi
 
-# -U: use the local catalogue copy, don't hit the repo again
-PKGS=$(pkg version -U -R -v -L= 2>/dev/null | awk '$2 == "<" { print $1 }')
+# Everything the repo has newer versions of (name-version, one per line).
+# -U: use the local catalogue copy, don't hit the repo again.
+OUTDATED=$(pkg version -U -R -v -L= 2>/dev/null | awk '$2 == "<" { print $1 }')
+
+# What the solver would actually upgrade (bare names), from a dry run.
+# Upgrade lines look like:  <tab>name: old -> new
+DRYRUN=$(pkg upgrade -n -U 2>&1)
+PLANNED=$(printf '%s\n' "$DRYRUN" |
+    awk '/^[[:space:]]+[^[:space:]]+: .* -> / { sub(/:$/, "", $1); print $1 }')
+
+# If the dry run failed (e.g. pkg db locked during an install), don't
+# mislabel everything as held back: treat all outdated packages as upgradable.
+TRUST_DRYRUN=yes
+if [ -z "$PLANNED" ] && ! printf '%s\n' "$DRYRUN" | grep -q "held back"; then
+	TRUST_DRYRUN=no
+fi
 
 TMP=$(mktemp "$STATE_DIR/.status.XXXXXX") || exit 1
 {
 	echo "BASE=$BASE"
 	echo "CHECKED=$(date '+%Y-%m-%d %H:%M')"
-	[ -n "$PKGS" ] && printf '%s\n' "$PKGS"
+	# U = will upgrade, H = outdated but held back by the solver (or locked)
+	for p in $OUTDATED; do
+		name=${p%-*}	# strip version (pkg versions never contain '-')
+		if [ "$TRUST_DRYRUN" = no ] ||
+		    printf '%s\n' "$PLANNED" | grep -qxF "$name"; then
+			echo "U $p"
+		else
+			echo "H $p"
+		fi
+	done
 } > "$TMP"
 chmod 644 "$TMP"
 mv -f "$TMP" "$STATUS"	# atomic replace: genmon never sees a half-written file

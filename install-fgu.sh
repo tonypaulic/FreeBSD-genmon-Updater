@@ -74,13 +74,15 @@ mkdir -p "$CRON_DIR"
 install -o root -g wheel -m 644 "$SRC_DIR/fgu.cron" "$CRON_DST" || die "install failed"
 service cron restart >/dev/null || warn "could not restart cron; run: service cron restart"
 
-# ---- 3. keep the pkg cache from growing without limit ----------------------
-if [ -f "$PKG_CONF" ] && grep -Eq '^[[:space:]]*AUTOCLEAN' "$PKG_CONF"; then
-	msg "AUTOCLEAN already set in $PKG_CONF; leaving it alone"
-else
-	msg "Enabling AUTOCLEAN in $PKG_CONF (old cached packages removed after upgrades)"
-	[ -f "$PKG_CONF" ] && cp -p "$PKG_CONF" "$PKG_CONF.fgu-bak"
-	printf '\n# added by install-fgu.sh\nAUTOCLEAN = true;\n' >> "$PKG_CONF"
+# ---- 3. AUTOCLEAN must be off, or pkg empties the cache after each fetch ---
+# (the cache is cleaned by the click-to-install step instead)
+if [ -f "$PKG_CONF" ] && grep -q '^# added by install-fgu.sh$' "$PKG_CONF"; then
+	msg "Removing AUTOCLEAN line added by an earlier version of this installer"
+	sed -i '' -e '/^# added by install-fgu.sh$/d' -e '/^AUTOCLEAN = true;$/d' "$PKG_CONF"
+fi
+if [ "$(pkg config AUTOCLEAN 2>/dev/null)" = "yes" ]; then
+	warn "AUTOCLEAN is enabled in $PKG_CONF; prefetched packages will be deleted."
+	warn "Set 'AUTOCLEAN = false;' there for prefetching to work."
 fi
 
 # ---- 4. genmon script into the user's home ---------------------------------

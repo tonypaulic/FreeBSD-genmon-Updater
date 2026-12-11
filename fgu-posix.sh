@@ -3,37 +3,36 @@
 # requires: xfce4-genmon-plugin xfce4-terminal xdotool xseticon
 # depends on: /usr/local/sbin/fgu-prefetch run from root's cron
 
-##############################################################
-# CONFIGURABLE ITEMS
-#
+# --- Settings --------------------------------------------------------
+
 # panel icon to use to indicate update status
 ICON_UPDATES_AVAILABLE="freebsd-ua"
 ICON_UPTODATE="freebsd-nu"
-#
+
 # icon to use in notification bubble when notifying of updates
 ICON_NOTIFY="freebsd-ua"
-#
+
 # custom icon for terminal window (full path to png file)
 WIN_ICON="$HOME/.icons/freebsd-daemon.png"
-#
+
 # terminal color options (foreground and background)
 FG="#FF7F7F"
 BG="#000000"
-#
+
 # location of secondary and tertiary execution files
 FGU2="/tmp/fgu2.sh"
 FGU3="/tmp/fgu3.sh"
-#
+
 # status file written by the background prefetch job
 STATUS="/var/db/fgu/status"
 PREFETCH="/usr/local/sbin/fgu-prefetch"
-##############################################################
+
+# --- Support Functions -----------------------------------------------
 
 # find the genmon plugin id for the refresh event
 PLUGIN_ID=$(xfconf-query -c xfce4-panel -lv | grep "$(basename "$0")" | awk '{print $1}' | tr -dc '0-9')
 
 # create secondary execution file to run update script and refresh plugin
-# (updates are already downloaded; -U stops pkg re-checking the repo)
 cat << EOF > "$FGU2"
 #!/bin/sh
 sudo freebsd-update install
@@ -47,7 +46,8 @@ exit 0
 EOF
 chmod +x "$FGU2"
 
-# create a tertiary file to run iconclick with command and also change icon using xseticon
+# create a tertiary file to run iconclick with command and also 
+# change icon using xseticon
 cat << EOF > "$FGU3"
 #!/bin/sh
 xfce4-terminal --disable-server -T 'System Update' \\
@@ -59,6 +59,9 @@ if [ -n "\$WID" ]; then
 fi
 EOF
 chmod +x "$FGU3"
+
+
+# --- Get the data ---------------------------------------------------
 
 # read status written by the cron job (no network, no sudo)
 FREEBSD_UPDATES=No
@@ -92,7 +95,8 @@ else
 	TOOL="${TOOL}<small>$(uname -sr)\n\n$(pkg stats | head -3)$HELD\n\nchecked: $CHECKED</small>"
 fi
 
-# do the genmon
+# --- Show it --------------------------------------------------------
+
 printf '<icon>%s</icon>\n' "$ICON"
 printf '<iconclick>%s</iconclick>\n' "$FGU3"
 printf '<tool>%b</tool>\n' "$TOOL"

@@ -1,9 +1,12 @@
 #!/bin/sh
 # genmon update notifier and processor (POSIX sh)
 # requires: xfce4-genmon-plugin xfce4-terminal xdotool xseticon
-# depends on: /usr/local/sbin/fgu-prefetch run from root's cron
 #
-# Modes:
+# dependencies:
+#   fgu-prefetch	/usr/local/sbin
+#   fgu-cron		/usr/local/etc/cron.d
+#
+# modes:
 #   fgu-posix.sh             genmon output (icon, tooltip, click action)
 #   fgu-posix.sh --click     open the update terminal (genmon iconclick)
 #   fgu-posix.sh --install   install updates (runs inside the terminal)
@@ -73,7 +76,7 @@ esac
 
 # --- Get the data ---------------------------------------------------
 
-# read status written by the cron job (no network, no sudo)
+# read status written by the cron job
 FREEBSD_UPDATES=No
 PKG_UPDATES_PKGS=""
 PKG_HELD_PKGS=""

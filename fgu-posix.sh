@@ -2,6 +2,11 @@
 # genmon update notifier and processor (POSIX sh)
 # requires: xfce4-genmon-plugin xfce4-terminal xdotool xseticon
 # depends on: /usr/local/sbin/fgu-prefetch run from root's cron
+#
+# Modes:
+#   fgu-posix.sh             genmon output (icon, tooltip, click action)
+#   fgu-posix.sh --click     open the update terminal (genmon iconclick)
+#   fgu-posix.sh --install   install updates (runs inside the terminal)
 
 # --- Settings --------------------------------------------------------
 
@@ -19,48 +24,51 @@ WIN_ICON="$HOME/.icons/freebsd-daemon.png"
 FG="#FF7F7F"
 BG="#000000"
 
-# location of secondary and tertiary execution files
-FGU2="/tmp/fgu2.sh"
-FGU3="/tmp/fgu3.sh"
-
 # status file written by the background prefetch job
 STATUS="/var/db/fgu/status"
 PREFETCH="/usr/local/sbin/fgu-prefetch"
 
 # --- Support Functions -----------------------------------------------
 
+# absolute path to this script, so it can call itself
+SELF=$(realpath "$0")
+SCRIPT_NAME=$(basename "$SELF")
+ 
 # find the genmon plugin id for the refresh event
-SCRIPT_NAME=$(basename "$0")
-PLUGIN_ID=$(xfconf-query -c xfce4-panel -lv |
-	awk -F'[-/]' -v s="$SCRIPT_NAME" '$5 ~ /^command/ && index($0, s) { print $4; exit }')
+plugin_id() {
+	xfconf-query -c xfce4-panel -lv |
+	    awk -F'[-/]' -v s="$SCRIPT_NAME" '$5 ~ /^command/ && index($0, s) { print $4; exit }'
+}
+ 
+# --install: run the updates, then refresh the panel plugin
+do_install() {
+	sudo freebsd-update install
+	sudo pkg upgrade -U && sudo pkg clean -a -y
+	sudo "$PREFETCH" -s
+	echo
+	echo "===== Done - Press enter to exit ====="
+	read _dummy
+	xfce4-panel --plugin-event="genmon-$(plugin_id):refresh:bool:true"
+}
+ 
+# --click: open a terminal running --install, and set its window icon
+do_click() {
+	xfce4-terminal --disable-server -T 'System Update' \
+	    --color-bg "$BG" --color-text "$FG" -x "$SELF" --install &
+	PID=$!
+	WID=$(timeout 5 xdotool search --sync --onlyvisible --pid "$PID" | head -n 1)
+	if [ -n "$WID" ]; then
+		xseticon -id "$WID" "$WIN_ICON"
+	fi
+}
 
-# create secondary execution file to run update script and refresh plugin
-cat << EOF > "$FGU2"
-#!/bin/sh
-sudo freebsd-update install
-sudo pkg upgrade -U && sudo pkg clean -a -y
-sudo $PREFETCH -s
-echo
-echo "===== Done - Press enter to exit ====="
-read _dummy
-xfce4-panel --plugin-event=genmon-${PLUGIN_ID}:refresh:bool:true
-exit 0
-EOF
-chmod +x "$FGU2"
-
-# create a tertiary file to run iconclick with command and also 
-# change icon using xseticon
-cat << EOF > "$FGU3"
-#!/bin/sh
-xfce4-terminal --disable-server -T 'System Update' \\
-	--color-bg '$BG' --color-text '$FG' -e "$FGU2" &
-PID=\$!
-WID=\$(timeout 5 xdotool search --sync --onlyvisible --pid "\$PID" | head -n 1)
-if [ -n "\$WID" ]; then
-	xseticon -id "\$WID" "$WIN_ICON"
-fi
-EOF
-chmod +x "$FGU3"
+# figure out which path to take
+case "${1:-}" in
+	--install)	do_install; exit 0 ;;
+	--click)	do_click; exit 0 ;;
+	"")		;;	# no argument: fall through to genmon output
+	*)		echo "usage: $SCRIPT_NAME [--click | --install]" >&2; exit 1 ;;
+esac
 
 
 # --- Get the data ---------------------------------------------------
@@ -100,7 +108,7 @@ fi
 # --- Show it --------------------------------------------------------
 
 printf '<icon>%s</icon>\n' "$ICON"
-printf '<iconclick>%s</iconclick>\n' "$FGU3"
+printf '<iconclick>%s --click</iconclick>\n' "$SELF"
 printf '<tool>%b</tool>\n' "$TOOL"
 
 exit 0

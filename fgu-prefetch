@@ -91,7 +91,7 @@ TMP=$(mktemp "$STATE_DIR/.status.XXXXXX") || exit 1
 } > "$TMP"
 chmod 644 "$TMP"
 
-# atomic replace so genmon never sees a helf-written file
+# atomic replace so genmon never sees a half-written file
 mv -f "$TMP" "$STATUS"
 
 exit 0

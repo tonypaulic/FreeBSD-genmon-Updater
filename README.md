@@ -1,6 +1,6 @@
 # FreeBSD-genmon-Updater
 
-An xfce4-genmon-plugin to query and update freebsd and pkgs.
+An xfce4-genmon-plugin sscript(s) to query and update freebsd and pkgs.
 
 Instructions:
 1. Ensure that AUTOCLEAN is not set to TRUE in /usr/local/etc/pkg.conf as

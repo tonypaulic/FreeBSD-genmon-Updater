@@ -33,12 +33,6 @@ if [ "${1:-}" != "-s" ] && [ -z "${FGU_LOCKED:-}" ]; then
 	exec lockf -t 0 /var/run/fgu-prefetch.lock "$0" "$@"
 fi
 
-# ensure pkg AUTOCLEAN is not enabled as this would delete the cache
-if [ "$(pkg config AUTOCLEAN 2>/dev/null)" = "yes" ]; then
-	echo "fgu-prefetch: AUTOCLEAN is enabled in pkg.conf; prefetched packages" \
-	    "will be deleted. Set AUTOCLEAN = false;" >&2
-fi
-
 # get update files
 if [ "${1:-}" != "-s" ]; then
 	# base system: download patches into /var/db/freebsd-update, do not install

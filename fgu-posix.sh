@@ -30,7 +30,9 @@ PREFETCH="/usr/local/sbin/fgu-prefetch"
 # --- Support Functions -----------------------------------------------
 
 # find the genmon plugin id for the refresh event
-PLUGIN_ID=$(xfconf-query -c xfce4-panel -lv | grep "$(basename "$0")" | awk '{print $1}' | tr -dc '0-9')
+SCRIPT_NAME=$(basename "$0")
+PLUGIN_ID=$(xfconf-query -c xfce4-panel -lv |
+	awk -F'[-/]' -v s="$SCRIPT_NAME" '$5 ~ /^command/ && index($0, s) { print $4; exit }')
 
 # create secondary execution file to run update script and refresh plugin
 cat << EOF > "$FGU2"

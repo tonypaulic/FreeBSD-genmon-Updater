@@ -12,7 +12,7 @@ Instructions:
 
 3. Install fgu.cron
 
-	```sudo install -o root -g wheel -m 644 fgu.cron /usr/local/etc/cron.d```
+	```sudo install -o root -g wheel -m 644 fgu.cron /usr/local/etc/cron.d/fgu```
 	
 	```sudo service cron restart```
 
